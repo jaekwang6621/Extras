@@ -1,0 +1,60 @@
+# 포크 전용 검사 워크플로(이 PC 의 PowerShell 이 멈춰서 러너에서 돌림). PR 브랜치에는 넣지 않는다.
+name: verify-local
+on:
+  push:
+    branches: [verify-tools]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SCOOP_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      APPS: sonic-pi
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: bucket_repo
+      - uses: actions/checkout@v4
+        with:
+          repository: ScoopInstaller/Scoop
+          path: scoop_core
+      - name: Install Scoop
+        run: |
+          irm get.scoop.sh -outfile install.ps1
+          .\install.ps1 -RunAsAdmin
+          New-Item -ItemType Directory "$env:USERPROFILE\scoop\cache" -Force | Out-Null
+          "$env:USERPROFILE\scoop\shims" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: checkver, autoupdate, hashes, urls, formatjson
+        run: |
+          $env:SCOOP_HOME = Convert-Path (scoop prefix scoop)
+          Set-Location bucket_repo
+          foreach ($a in $env:APPS -split ' ') {
+            Write-Host "===== $a : checkver" -ForegroundColor Cyan
+            .\bin\checkver.ps1 -App $a
+            Write-Host "===== $a : checkver -ForceUpdate on a temp copy" -ForegroundColor Cyan
+            $tmp = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\au-$a" -Force
+            Copy-Item ".\bucket\$a.json" $tmp
+            & "$env:SCOOP_HOME\bin\checkver.ps1" -App $a -Dir $tmp.FullName -ForceUpdate
+            git --no-pager diff --no-index -- ".\bucket\$a.json" "$($tmp.FullName)\$a.json"
+            Write-Host "===== $a : checkhashes" -ForegroundColor Cyan
+            .\bin\checkhashes.ps1 -App $a
+            Write-Host "===== $a : checkurls" -ForegroundColor Cyan
+            .\bin\checkurls.ps1 -App $a
+            Write-Host "===== $a : formatjson" -ForegroundColor Cyan
+            .\bin\formatjson.ps1 -App $a
+          }
+          git --no-pager diff --exit-code -- bucket
+      - name: sonic-pi install (64bit), check files, uninstall
+        run: |
+          scoop install .\bucket_repo\bucket\sonic-pi.json
+          $cur = "$env:USERPROFILE\scoop\apps\sonic-pi\current"
+          Get-ChildItem $cur | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+          $exe = "$cur\app\gui\build\Release\sonic-pi.exe"
+          Write-Host "shortcut target exists: $(Test-Path $exe)"
+          (Get-Item $exe).VersionInfo | Format-List FileVersion, ProductVersion | Out-String | Write-Host
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps" | Select-Object Name | Out-String | Write-Host
+          scoop uninstall sonic-pi
