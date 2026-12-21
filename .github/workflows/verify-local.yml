@@ -48,13 +48,12 @@ jobs:
             .\bin\formatjson.ps1 -App $a
           }
           git --no-pager diff --exit-code -- bucket
-      - name: sonic-pi install (64bit), check files, uninstall
+      - name: sonic-pi explicit -Version (no regex match, so no matchTag)
         run: |
-          scoop install .\bucket_repo\bucket\sonic-pi.json
-          $cur = "$env:USERPROFILE\scoop\apps\sonic-pi\current"
-          Get-ChildItem $cur | Format-Table Name, Length -AutoSize | Out-String | Write-Host
-          $exe = "$cur\app\gui\build\Release\sonic-pi.exe"
-          Write-Host "shortcut target exists: $(Test-Path $exe)"
-          (Get-Item $exe).VersionInfo | Format-List FileVersion, ProductVersion | Out-String | Write-Host
-          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps" | Select-Object Name | Out-String | Write-Host
-          scoop uninstall sonic-pi
+          $env:SCOOP_HOME = Convert-Path (scoop prefix scoop)
+          Set-Location bucket_repo
+          $tmp = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\ver-sonic" -Force
+          Copy-Item .\bucket\sonic-pi.json $tmp
+          & "$env:SCOOP_HOME\bin\checkver.ps1" -App sonic-pi -Dir $tmp.FullName -Version 5.1.0 -ForceUpdate
+          git --no-pager diff --no-index -- .\bucket\sonic-pi.json "$($tmp.FullName)\sonic-pi.json"
+          Write-Host "diff exit: $LASTEXITCODE"
