@@ -13,7 +13,7 @@ jobs:
         shell: pwsh
     env:
       SCOOP_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      APPS: sonic-pi
+      APPS: uefitool webcord gram kawaii-player
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,12 +48,19 @@ jobs:
             .\bin\formatjson.ps1 -App $a
           }
           git --no-pager diff --exit-code -- bucket
-      - name: sonic-pi explicit -Version (no regex match, so no matchTag)
+      - name: install, check files, uninstall
+        if: always()
         run: |
-          $env:SCOOP_HOME = Convert-Path (scoop prefix scoop)
           Set-Location bucket_repo
-          $tmp = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\ver-sonic" -Force
-          Copy-Item .\bucket\sonic-pi.json $tmp
-          & "$env:SCOOP_HOME\bin\checkver.ps1" -App sonic-pi -Dir $tmp.FullName -Version 5.1.0 -ForceUpdate
-          git --no-pager diff --no-index -- .\bucket\sonic-pi.json "$($tmp.FullName)\sonic-pi.json"
-          Write-Host "diff exit: $LASTEXITCODE"
+          foreach ($a in 'uefitool','webcord','gram') {
+            Write-Host "===== $a : install" -ForegroundColor Cyan
+            scoop install ".\bucket\$a.json"
+            $dir = scoop prefix $a
+            $m = Get-Content ".\bucket\$a.json" -Raw | ConvertFrom-Json
+            foreach ($s in $m.shortcuts) { Write-Host "$($s[0]) exists: $(Test-Path (Join-Path $dir $s[0]))" }
+            foreach ($b in $m.bin) { Write-Host "$b exists: $(Test-Path (Join-Path $dir $b))" }
+            Get-ChildItem $dir -Name
+            Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps" -Recurse -Name
+            Get-ChildItem $dir -Filter *.exe -Recurse | ForEach-Object { "$($_.Name) $($_.VersionInfo.ProductVersion)" }
+            scoop uninstall $a
+          }
